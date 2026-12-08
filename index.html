@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gratta &amp; Vinci – Inventario</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#142a4c">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+:root{
+  --ink:#142a4c; --ink-2:#2c4670; --paper:#f4f5f7; --card:#ffffff; --line:#dde1e8;
+  --muted:#667085; --gold:#f2b705; --gold-ink:#3d2e00; --ok:#1c8a4a; --bad:#c23b2e;
+  --radius:14px;
+  font-family: system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--paper);color:var(--ink);-webkit-tap-highlight-color:transparent}
+body{min-height:100vh;padding-bottom:env(safe-area-inset-bottom)}
+button,input,select{font:inherit;color:inherit}
+[hidden]{display:none!important}
+h1,h2{margin:0}
+.muted{color:var(--muted)}
+.err{color:var(--bad);min-height:1.3em;margin:.5rem 0 0;font-size:.95rem}
+
+/* ---------- barra superiore e schede ---------- */
+header{position:sticky;top:0;z-index:10;background:var(--ink);color:#fff;display:flex;align-items:center;gap:.5rem;
+  padding:calc(.6rem + env(safe-area-inset-top)) 1rem .6rem}
+header b{font-size:1.05rem;letter-spacing:.2px}
+header .spacer{flex:1}
+header button{background:transparent;border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:999px;padding:.35rem .8rem;font-size:.9rem;cursor:pointer}
+.tabs{position:sticky;top:calc(2.9rem + env(safe-area-inset-top));z-index:9;display:flex;background:var(--card);border-bottom:1px solid var(--line)}
+.tabs button{flex:1;padding:.85rem .5rem;background:none;border:0;border-bottom:3px solid transparent;font-weight:600;color:var(--muted);cursor:pointer}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--gold)}
+main{max-width:720px;margin:0 auto;padding:1rem}
+
+/* ---------- pulsanti e campi ---------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;border:1px solid var(--line);background:var(--card);
+  border-radius:12px;padding:.75rem 1.1rem;font-weight:600;cursor:pointer;min-height:46px}
+.btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
+.btn.gold{background:var(--gold);border-color:var(--gold);color:var(--gold-ink)}
+.btn.danger{color:var(--bad);border-color:#efc4c0}
+.btn.block{width:100%}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn:focus-visible,input:focus-visible,select:focus-visible,.tabs button:focus-visible,header button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.link{background:none;border:0;color:var(--ink-2);text-decoration:underline;cursor:pointer;padding:.4rem 0}
+input,select{width:100%;padding:.75rem .85rem;border:1px solid var(--line);border-radius:12px;background:#fff;min-height:46px}
+label{display:block;font-weight:600;font-size:.92rem;margin:.8rem 0 .3rem}
+.row{display:flex;gap:.6rem}
+.row>*{flex:1}
+.row .fit{flex:0 0 auto}
+.warn{background:#fff3cd;color:#664d03;padding:.8rem 1rem;border-bottom:1px solid #ffe69c;font-size:.95rem}
+
+/* ---------- accesso ---------- */
+.login{min-height:100vh;display:grid;place-items:center;padding:1.2rem}
+.login .box{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:1.5rem}
+.login h1{font-size:1.6rem}
+.sep{text-align:center;color:var(--muted);margin:1rem 0 .4rem;font-size:.9rem}
+.login input{margin-top:.5rem}
+.login .row{margin-top:.7rem}
+
+/* ---------- scheda Scansiona ---------- */
+.scan-hero{background:var(--ink);color:#fff;border-radius:var(--radius);padding:1.4rem;text-align:center}
+.scan-hero p{margin:.3rem 0 1.1rem;color:#c9d4e8}
+.scan-hero .btn{width:100%;font-size:1.15rem;min-height:56px}
+.manual{margin-top:1rem;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:1rem}
+.manual label{margin-top:0}
+
+/* ---------- inventario ---------- */
+
+function renderInv() {
+  const q = $("#search").value.trim().toLowerCase();
+  const all = [...items.values()].sort((a, b) => (a.name || "").localeCompare(b.name || "", "it"));
+  const shown = all.filter(i => !q || (i.name || "").toLowerCase().includes(q) || typeKey(i.code).includes(q));
+  const pieces = all.reduce((s, i) => s + (i.qty || 0), 0);
+  const value = all.reduce((s, i) => s + (i.qty || 0) * (i.price || 0), 0);
+  $("#summary").innerHTML = all.length
+    ? `<span><strong>${pieces}</strong> pezzi</span><span><strong>${all.length}</strong> titoli</span>${value ? `<span><strong>${money(value)}</strong> di valore</span>` : ""}`
+    : "";
+  $("#list").innerHTML = shown.length ? shown.map(i => `
+    <button class="item" data-id="${esc(i.id)}">
+      <div class="nm"><b>${esc(i.name)}</b><span>${esc(typeKey(i.code) || "senza codice")}${i.price ? " · " + money(i.price) : ""}${packText(i) ? " · " + packText(i) : ""}</span></div>
+      <div class="qty ${(i.qty || 0) <= 0 ? "zero" : ""}">${i.qty || 0}</div>
+    </button>`).join("")
+    : `<div class="empty">${all.length ? "Nessun risultato." : "Nessun gratta e vinci: tocca “Nuovo gratta e vinci” per iniziare."}</div>`;
+}
+$("#list").onclick = e => { const b = e.target.closest(".item"); if (b) openEdit(items.get(b.dataset.id)); };
+$("#search").oninput = renderInv;
+
+function renderLog(rows) {
+  movesCache = rows;
+  const label = { vendita: "Venduto", carico: "Carico", rettifica: "Rettifica", annullo: "Vendita annullata" };
+  $("#log").innerHTML = rows.length ? rows.map(r => `
+    <div><span>${esc(r.name)}<small>${label[r.type] || esc(r.type)}${r.ticket ? " · pacco " + esc(String(r.ticket).replace("-", " n. ")) : ""} · ${whenOf(r)}</small></span>
+      <span class="d ${r.delta < 0 ? "neg" : "pos"}">${r.delta > 0 ? "+" : ""}${r.delta}</span></div>`).join("")
+    : `<div class="empty">Ancora nessun movimento.</div>`;
+}
+
+/* ---------- movimenti ---------- */
+.log{display:grid;gap:.4rem}
+.log div{display:flex;justify-content:space-between;gap:.8rem;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.6rem .9rem}
+.log small{color:var(--muted);display:block}
+.log .d{font-weight:800;font-variant-numeric:tabular-nums}
+.log .d.neg{color:var(--bad)} .log .d.pos{color:var(--ok)}
+
+/* ---------- finestre ---------- */
+.modal{position:fixed;inset:0;z-index:60;background:rgba(10,20,40,.55);display:flex;align-items:flex-end;justify-content:center}
+.sheet{width:100%;max-width:520px;max-height:92vh;overflow:auto;background:var(--card);border-radius:20px 20px 0 0;
+  padding:1.2rem 1.2rem calc(1.2rem + env(safe-area-inset-bottom))}
+@media (min-width:640px){.modal{align-items:center}.sheet{border-radius:20px}}
+.sheet h2{font-size:1.25rem;margin-bottom:.2rem}
+.sheet .actions{display:grid;gap:.6rem;margin-top:1.1rem}
+.sell-name{font-size:1.5rem;font-weight:800;line-height:1.15}
+.sell-qty{font-size:5rem;font-weight:900;line-height:1;margin:.9rem 0 .1rem;font-variant-numeric:tabular-nums}
+.sell-qty.zero{color:var(--bad)}
+.sell-btn{min-height:84px;font-size:2rem;font-weight:900;letter-spacing:1px;background:var(--gold);border:0;color:var(--gold-ink);border-radius:18px;cursor:pointer;width:100%}
+.sell-btn:disabled{background:#e5e7eb;color:#9aa1ad;cursor:not-allowed}
+.alert{background:#fff3cd;color:#664d03;border-radius:10px;padding:.6rem .8rem;margin:.7rem 0 0;font-size:.92rem}
+.chips{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem}
+.chips button{flex:1;min-width:3.4rem;padding:.55rem;border:1px solid var(--line);border-radius:10px;background:#fff;font-weight:700;cursor:pointer}
+
+/* ---------- scanner ---------- */
+#scanOverlay{position:fixed;inset:0;z-index:50;background:#000;display:flex;flex-direction:column}
+#reader{flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#reader video{width:100%!important;height:100%!important;object-fit:cover}
+.scan-bar{padding:1rem 1rem calc(1rem + env(safe-area-inset-bottom));background:#000;color:#fff;text-align:center}
+.scan-bar p{margin:0 0 .7rem;color:#c9d4e8}
+
+/* ---------- avviso a comparsa ---------- */
+.toast{position:fixed;left:50%;bottom:calc(1.2rem + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:90;
+  background:var(--ink);color:#fff;border-radius:14px;padding:.8rem 1rem;display:flex;gap:1rem;align-items:center;
+  max-width:calc(100% - 2rem);box-shadow:0 6px 24px rgba(0,0,0,.3)}
+.toast button{background:none;border:0;color:var(--gold);font-weight:800;cursor:pointer;padding:.2rem .4rem}
+@media (prefers-reduced-motion:no-preference){.sheet{animation:up .18s ease-out}@keyframes up{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}}
+</style>
+</head>
+<body>
+
+<div id="cfgWarn" class="warn" hidden>
+  Configurazione Firebase mancante: incolla i valori del tuo progetto nel blocco <code>firebaseConfig</code> in fondo a questo file (gli stessi di scan_prezzi.html).
+</div>
+
+<!-- ============ ACCESSO ============ -->
+<section id="viewLogin" class="login" hidden>
+  <div class="box">
+    <h1>Gratta &amp; Vinci</h1>
+    <p class="muted">Inventario e vendite della tabaccheria</p>
+    <button id="btnGoogle" class="btn primary block">Accedi con Google</button>
+    <div class="sep">oppure con email</div>
+    <input id="email" type="email" placeholder="Email" autocomplete="username">
+    <input id="pwd" type="password" placeholder="Password" autocomplete="current-password">
+    <div class="row">
+      <button id="btnLogin" class="btn">Accedi</button>
+      <button id="btnSignup" class="btn">Crea account</button>
+    </div>
+    <button id="btnReset" class="link">Password dimenticata?</button>
+    <p id="loginErr" class="err" role="alert"></p>
+  </div>
+</section>
+
+<!-- ============ APP ============ -->
+<section id="viewApp" hidden>
+  <header>
+    <b>Gratta &amp; Vinci</b><span class="spacer"></span>
+    <button id="btnInstall" hidden>Installa</button>
+    <button id="btnLogout">Esci</button>
+  </header>
+  <div class="tabs" role="tablist">
+    <button role="tab" data-tab="Scan" aria-selected="true">Vendi</button>
+    <button role="tab" data-tab="Inv" aria-selected="false">Inventario</button>
+    <button role="tab" data-tab="Log" aria-selected="false">Movimenti</button>
+  </div>
+
+  <main>
+    <!-- Vendi -->
+    <div id="tabScan">
+      <div class="scan-hero">
+        <h2>Scansiona un gratta e vinci</h2>
+        <p>Inquadra il codice a barre sul retro del biglietto, poi tocca VENDI.</p>
+        <button id="btnScan" class="btn gold">Apri la fotocamera</button>
+      </div>
+      <div class="manual">
+        <label for="manualCode">Lettore USB o codice a mano</label>
+        <div class="row">
+          <input id="manualCode" inputmode="numeric" autocomplete="off" placeholder="3080-4168074-049">
+          <button id="btnManual" class="btn fit">Cerca</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Inventario -->
+    <div id="tabInv" hidden>
+      <div class="summary" id="summary"></div>
+      <div class="toolbar">
+        <input id="search" type="search" placeholder="Cerca per nome o codice">
+      </div>
+      <div class="toolbar">
+        <button id="btnAdd" class="btn primary">Nuovo gratta e vinci</button>
+        <button id="btnPdf" class="btn">Scarica PDF</button>
+      </div>
+      <div id="list" class="list"></div>
+    </div>
+
+    <!-- Movimenti -->
+    <div id="tabLog" hidden>
+      <div id="log" class="log"></div>
+    </div>
+  </main>
+</section>
+
+<!-- ============ SCANNER ============ -->
+<div id="scanOverlay" hidden>
+  <div id="reader"></div>
+  <div class="scan-bar">
+    <p id="scanHint">Inquadra il codice a barre</p>
+    <button id="btnScanClose" class="btn block">Chiudi fotocamera</button>
+  </div>
+</div>
+
+<!-- ============ FINESTRA VENDITA ============ -->
+<div id="mSell" class="modal" hidden>
+  <div class="sheet" id="sellBody"></div>
+</div>
+
+<!-- ============ FINESTRA SCHEDA GRATTA E VINCI ============ -->
+<div id="mEdit" class="modal" hidden>
+  <div class="sheet">
+    <h2 id="eTitle">Nuovo gratta e vinci</h2>
+    <div id="eCatalogWrap">
+      <label for="eCatalog">Scegli dal catalogo</label>
+      <select id="eCatalog"></select>
+    </div>
+    <label for="eName">Nome</label>
+    <input id="eName" placeholder="es. Il Miliardario" autocomplete="off">
+    <label for="eCode">Codice del gioco (prime 4 cifre del codice sul retro)</label>
+    <div class="row">
+      <input id="eCode" inputmode="numeric" autocomplete="off" placeholder="es. 3080">
+      <button id="eScan" class="btn fit" type="button">Scansiona</button>
+    </div>
+    <div class="row">
+      <div>
+        <label for="ePrice">Prezzo €</label>
+        <input id="ePrice" type="number" min="0" step="0.5" inputmode="decimal" placeholder="5">
+      </div>
+      <div>
+        <label for="ePack">Biglietti per pacco</label>
+        <input id="ePack" type="number" min="0" step="1" inputmode="numeric" placeholder="es. 60">
+      </div>
+    </div>
+    <label for="eQty">Quantità in magazzino (biglietti)</label>
+    <input id="eQty" type="number" min="0" step="1" inputmode="numeric" value="0">
+    <div class="chips" id="packChips" aria-label="Aggiungi pacchi"></div>
+    <div class="chips" aria-label="Aggiungi biglietti">
+      <button type="button" data-add="1">+1</button>
+      <button type="button" data-add="5">+5</button>
+      <button type="button" data-add="10">+10</button>
+      <button type="button" data-add="50">+50</button>
+      <button type="button" data-add="100">+100</button>
+    </div>
+    <p id="eErr" class="err" role="alert"></p>
+    <div class="actions">
+      <button id="eSave" class="btn primary">Salva</button>
+      <button id="eCancel" class="btn">Annulla</button>
+      <button id="eDelete" class="btn danger" hidden>Elimina questo gratta e vinci</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ FINESTRA PDF ============ -->
+<div id="mPdf" class="modal" hidden>
+  <div class="sheet">
+    <h2>Scarica inventario in PDF</h2>
+    <p class="muted">Elenco ordinato per nome, con quantità e totali.</p>
+    <label style="display:flex;gap:.6rem;align-items:center;font-weight:500">
+      <input id="pdfZero" type="checkbox" style="width:auto;min-height:0" checked>
+      Includi i gratta e vinci esauriti (0 pezzi)
+    </label>
+    <div class="actions">
+      <button id="pdfGo" class="btn primary">Scarica PDF</button>
+      <button id="pdfCancel" class="btn">Annulla</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect,
+         signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot,
+         query, orderBy, limit, writeBatch, increment, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+/* ===================================================================
+   CONFIGURAZIONE FIREBASE
+   Incolla qui i valori del tuo progetto (Impostazioni progetto →
+   Le tue app → Configurazione SDK). Sono gli stessi di scan_prezzi.html.
+   =================================================================== */
+const firebaseConfig = {
+  apiKey: "INCOLLA_QUI_apiKey",
+  authDomain: "scanprezzi.firebaseapp.com",
+  projectId: "scanprezzi",
+  storageBucket: "INCOLLA_QUI_storageBucket",
+  messagingSenderId: "INCOLLA_QUI_messagingSenderId",
+  appId: "INCOLLA_QUI_appId"
+};
+/* =================================================================== */
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const money = n => new Intl.NumberFormat("it-IT", { style:"currency", currency:"EUR" }).format(n || 0);
+const norm = s => String(s ?? "").trim();
+
+const configOk = !firebaseConfig.apiKey.startsWith("INCOLLA");
+if (!configOk) $("#cfgWarn").hidden = false;
+
+const app  = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db   = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+
+let uid = null, unsubItems = null, unsubLog = null;
+const items = new Map();   // id -> {id, name, code, price, qty}
+
+/* ---------------- avviso a comparsa ---------------- */
+let toastTimer;
+function toast(msg, undoLabel, undoFn) {
+  const t = $("#toast");
+  t.innerHTML = `<span>${esc(msg)}</span>`;
+  if (undoFn) {
+    const b = document.createElement("button");
+    b.textContent = undoLabel || "Annulla";
+    b.onclick = () => { undoFn(); t.hidden = true; };
+    t.appendChild(b);
+  }
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.hidden = true, undoFn ? 7000 : 3500);
+}
+
+/* ---------------- accesso ---------------- */
+const authMsg = e => ({
+  "auth/invalid-credential":"Email o password errate.",
+  "auth/wrong-password":"Email o password errate.",
+  "auth/user-not-found":"Email o password errate.",
+  "auth/invalid-email":"Indirizzo email non valido.",
+  "auth/email-already-in-use":"Esiste già un account con questa email: usa Accedi.",
+  "auth/weak-password":"Password troppo corta: servono almeno 6 caratteri.",
+  "auth/missing-password":"Inserisci la password.",
+  "auth/unauthorized-domain":"Dominio non autorizzato: in Firebase vai su Authentication → Impostazioni → Domini autorizzati e aggiungi il tuo indirizzo github.io.",
+  "auth/network-request-failed":"Nessuna connessione a internet."
+}[e.code] || ("Errore: " + (e.message || e.code)));
+
+$("#btnGoogle").onclick = async () => {
+  $("#loginErr").textContent = "";
+  try { await signInWithPopup(auth, new GoogleAuthProvider()); }
+  catch (e) {
+    if (e.code === "auth/popup-blocked") return signInWithRedirect(auth, new GoogleAuthProvider());
+    if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") $("#loginErr").textContent = authMsg(e);
+  }
+};
+$("#btnLogin").onclick = async () => {
+  $("#loginErr").textContent = "";
+  try { await signInWithEmailAndPassword(auth, $("#email").value.trim(), $("#pwd").value); }
+  catch (e) { $("#loginErr").textContent = authMsg(e); }
+};
+$("#btnSignup").onclick = async () => {
+  $("#loginErr").textContent = "";
+  try { await createUserWithEmailAndPassword(auth, $("#email").value.trim(), $("#pwd").value); }
+  catch (e) { $("#loginErr").textContent = authMsg(e); }
+};
+$("#btnReset").onclick = async () => {
+  const em = $("#email").value.trim();
+  if (!em) { $("#loginErr").textContent = "Scrivi prima la tua email."; return; }
+  try { await sendPasswordResetEmail(auth, em); $("#loginErr").textContent = "Ti abbiamo inviato un'email per reimpostare la password."; }
+  catch (e) { $("#loginErr").textContent = authMsg(e); }
+};
+$("#btnLogout").onclick = () => signOut(auth);
+
+onAuthStateChanged(auth, user => {
+  unsubItems && unsubItems(); unsubLog && unsubLog();
+  items.clear();
+  if (!user) {
+    uid = null;
+    $("#viewApp").hidden = true; $("#viewLogin").hidden = false;
+    return;
+  }
+  uid = user.uid;
+  $("#viewLogin").hidden = true; $("#viewApp").hidden = false;
+  unsubItems = onSnapshot(collection(db, "users", uid, "gratta"), snap => {
+    items.clear();
+    snap.forEach(d => items.set(d.id, { id: d.id, ...d.data() }));
+    renderInv();
+  }, err => toast("Errore nel leggere i dati: " + err.message));
+  unsubLog = onSnapshot(query(collection(db, "users", uid, "movimenti"), orderBy("ts", "desc"), limit(80)), snap => {
+    renderLog(snap.docs.map(d => d.data({ serverTimestamps: "estimate" })));
+  }, () => {});
+  focusManual();
+});
+
+/* ---------------- schede ---------------- */
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.setAttribute("aria-selected", x === b));
+  ["Scan", "Inv", "Log"].forEach(n => $("#tab" + n).hidden = (n !== b.dataset.tab));
+  if (b.dataset.tab === "Scan") focusManual();
+});
+function focusManual() {
+  if (!matchMedia("(pointer:coarse)").matches) setTimeout(() => $("#manualCode").focus(), 50);
+}
+
+/* ---------------- ricerca per codice ---------------- */
+
+// Sul retro del biglietto: XXXX-XXXXXXX-XXX = tipo di gioco (4 cifre) · pacco (7) · numero progressivo (3).
+// Il codice a barre (ITF) aggiunge 2 cifre in coda: si ignorano, contano solo le prime 14.
+const digits  = s => String(s ?? "").replace(/\D/g, "");
+const typeKey = s => digits(s).slice(0, 4);
+function parseTicket(raw) {
+  const d = digits(raw);
+  if (d.length >= 14) return { type: d.slice(0, 4), pack: d.slice(4, 11), n: d.slice(11, 14), full: true };
+  if (d.length === 4) return { type: d, full: false };          // solo il tipo, digitato a mano
+  return null;
+}
+const ticketId = t => t.pack + "-" + t.n;
+function findByType(type) {
+  for (const it of items.values()) if (typeKey(it.code) === type) return it;
+  return null;
+}
+const packText = it => {
+  const ps = Number(it.packSize) || 0, q = it.qty || 0;
+  if (!ps || q <= 0) return "";
+  const p = Math.floor(q / ps), r = q % ps, a = [];
+  if (p) a.push(`${p} ${p === 1 ? "pacco" : "pacchi"}`);
+  if (r) a.push(`${r} ${r === 1 ? "sciolto" : "sciolti"}`);
+  return a.join(" + ");
+};
+
+/* ---------------- movimenti di magazzino ---------------- */
+
+function writeMove(batch, it, delta, type, qtyAfter, ticket) {
+  batch.set(doc(collection(db, "users", uid, "movimenti")), {
+    itemId: it.id, name: it.name, delta, type, qtyAfter, ticket: ticket || null, ts: serverTimestamp()
+  });
+}
+function changeQty(it, delta, type, ticket) {
+  const b = writeBatch(db);
+  b.update(doc(db, "users", uid, "gratta", it.id), { qty: increment(delta), updatedAt: serverTimestamp() });
+  writeMove(b, it, delta, type, (it.qty || 0) + delta, ticket);
+  // Non si attende la conferma del server: l'app resta veloce anche con rete lenta.
+  b.commit().catch(e => toast("Operazione non riuscita: " + e.message));
+}
+
+/* ---------------- VENDI ---------------- */
+
+let movesCache = [];
+const whenOf = r => (r.ts && r.ts.toDate ? r.ts.toDate() : new Date())
+  .toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+// Se lo stesso biglietto (pacco + progressivo) risulta già venduto di recente e non annullato, lo segnala.
+function recentSale(id) {
+  for (const r of movesCache) if (r.ticket === id && (r.type === "vendita" || r.type === "annullo")) return r.type === "vendita" ? r : null;
+  return null;
+}
+function resumeScan() {
+  if (scanOpen && scanner && scanCb === handleCode) { try { scanner.resume(); } catch (e) {} }
+}
+function handleCode(raw) {
+  const t = parseTicket(raw);
+  if (!t) { toast("Codice non valido: servono le 14 cifre del retro del biglietto (o le sole 4 del tipo)."); resumeScan(); return; }
+  const it = findByType(t.type);
+  it ? showSell(it, t) : showUnknown(t);
+}
+function showSell(it, t) {
+  const out = (it.qty || 0) <= 0;
+  const id = t.full ? ticketId(t) : null;
+  const dup = id ? recentSale(id) : null;
+  const ps = Number(it.packSize) || 0;
+  const badN = t.full && ps && Number(t.n) >= ps;
+  $("#sellBody").innerHTML = `
+    <div class="sell-name">${esc(it.name)}</div>
+    <div class="muted">Tipo ${esc(t.type)}${it.price ? " · " + money(it.price) : ""}${t.full ? " · pacco " + esc(t.pack) + " · n. " + esc(t.n) : ""}</div>
+    ${dup ? `<div class="alert">Attenzione: questo stesso biglietto risulta già venduto il ${esc(whenOf(dup))}.</div>` : ""}
+    ${badN ? `<div class="alert">Il numero progressivo ${esc(t.n)} supera i ${ps} biglietti del pacco: controlla la lettura.</div>` : ""}
+    <div class="sell-qty ${out ? "zero" : ""}">${it.qty || 0}</div>
+    <div class="muted" style="margin-bottom:1rem">${out ? "Esaurito: non ci sono pezzi da vendere" : "pezzi disponibili"}</div>
+    <button id="sellGo" class="sell-btn" ${out ? "disabled" : ""}>VENDI</button>
+    <div class="actions">
+      <button id="sellEdit" class="btn">Modifica quantità</button>
+      <button id="sellClose" class="btn">Chiudi</button>
+    </div>`;
+  $("#mSell").hidden = false;
+  $("#sellGo").onclick = () => {
+    const cur = items.get(it.id) || it;
+    if ((cur.qty || 0) <= 0) return;
+    changeQty(cur, -1, "vendita", id);
+    const left = (cur.qty || 0) - 1;
+    closeSell();
+    toast(`Venduto: ${cur.name} (restano ${left})`, "Annulla", () => changeQty(items.get(cur.id) || cur, +1, "annullo", id));
+  };
+  $("#sellEdit").onclick = () => { closeSell(true); openEdit(it); };
+  $("#sellClose").onclick = () => closeSell();
+}
+function showUnknown(t) {
+  $("#sellBody").innerHTML = `
+    <h2>Gioco non in inventario</h2>
+    <p class="muted">Tipo <b>${esc(t.type)}</b>${t.full ? " · pacco " + esc(t.pack) + " · n. " + esc(t.n) : ""}</p>
+    <div class="actions">
+      <button id="unkAdd" class="btn primary">Aggiungi questo gioco</button>
+      <button id="unkClose" class="btn">Chiudi</button>
+    </div>`;
+  $("#mSell").hidden = false;
+  $("#unkAdd").onclick = async () => { closeSell(true); await closeScanner(); openEdit(null, t.type); };
+  $("#unkClose").onclick = () => closeSell();
+}
+function closeSell(keepScanner) {
+  $("#mSell").hidden = true;
+  if (!keepScanner) resumeScan();
+  if (!scanOpen) { $("#manualCode").value = ""; focusManual(); }
+}
+$("#btnManual").onclick = () => { const v = $("#manualCode").value; $("#manualCode").value = ""; handleCode(v); };
+$("#manualCode").addEventListener("keydown", e => { if (e.key === "Enter") $("#btnManual").click(); });
+
+/* ---------------- scanner ---------------- */
+let scanner = null, scanCb = null, scanOpen = false, lastCode = "", lastTs = 0;
+async function openScanner(cb, hint) {
+  scanCb = cb; scanOpen = true;
+  $("#scanHint").textContent = hint || "Inquadra il codice a barre";
+  $("#scanOverlay").hidden = false;
+  try {
+    const F = Html5QrcodeSupportedFormats;
+    scanner = new Html5Qrcode("reader", {
+      formatsToSupport: [F.ITF, F.CODE_128],   // il QR dei biglietti nuovi contiene solo un link: va ignorato
+      experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+      verbose: false
+    });
+    await scanner.start(
+      { facingMode: "environment" },
+      { fps: 12, qrbox: (w, h) => ({ width: Math.floor(Math.min(w * 0.9, 460)), height: Math.floor(Math.min(h * 0.4, 200)) }) },
+      onDecode, () => {}
+    );
+  } catch (e) {
+    await closeScanner();
+    toast("Fotocamera non disponibile: consenti l'accesso alla fotocamera nel browser.");
+  }
+}
+function onDecode(text) {
+  const now = Date.now();
+  if (text === lastCode && now - lastTs < 2000) { lastTs = now; return; }
+  lastCode = text; lastTs = now;
+  if (navigator.vibrate) navigator.vibrate(60);
+  if (scanCb === handleCode) { try { scanner.pause(true); } catch (e) {} handleCode(text); }
+  else { const cb = scanCb; closeScanner().then(() => cb(text)); }
+}
+async function closeScanner() {
+  scanOpen = false; $("#scanOverlay").hidden = true;
+  if (scanner) {
+    try { await scanner.stop(); } catch (e) {}
+    try { scanner.clear(); } catch (e) {}
+    scanner = null;
+  }
+}
+$("#btnScan").onclick = () => openScanner(handleCode);
+$("#btnScanClose").onclick = async () => {
+  await closeScanner();
+  if (formScan) { formScan = false; $("#mEdit").hidden = false; } else focusManual();
+};
+
+/* ---------------- inventario ---------------- */
+function renderInv() {
+  const q = $("#search").value.trim().toLowerCase();
+  const all = [...items.values()].sort((a, b) => (a.name || "").localeCompare(b.name || "", "it"));
+  const shown = all.filter(i => !q || (i.name || "").toLowerCase().includes(q) || norm(i.code).includes(q));
+  const pieces = all.reduce((s, i) => s + (i.qty || 0), 0);
+  const value = all.reduce((s, i) => s + (i.qty || 0) * (i.price || 0), 0);
+  $("#summary").innerHTML = all.length
+    ? `<span><strong>${pieces}</strong> pezzi</span><span><strong>${all.length}</strong> titoli</span>${value ? `<span><strong>${money(value)}</strong> di valore</span>` : ""}`
+    : "";
+  $("#list").innerHTML = shown.length ? shown.map(i => `
+    <button class="item" data-id="${esc(i.id)}">
+      <div class="nm"><b>${esc(i.name)}</b><span>${esc(i.code || "senza codice")}${i.price ? " · " + money(i.price) : ""}</span></div>
+      <div class="qty ${(i.qty || 0) <= 0 ? "zero" : ""}">${i.qty || 0}</div>
+    </button>`).join("")
+    : `<div class="empty">${all.length ? "Nessun risultato." : "Nessun gratta e vinci: tocca “Nuovo gratta e vinci” per iniziare."}</div>`;
+}
+$("#list").onclick = e => { const b = e.target.closest(".item"); if (b) openEdit(items.get(b.dataset.id)); };
+$("#search").oninput = renderInv;
+
+function renderLog(rows) {
+  const label = { vendita: "Venduto", carico: "Carico", rettifica: "Rettifica", annullo: "Vendita annullata" };
+  $("#log").innerHTML = rows.length ? rows.map(r => {
+    const d = r.ts && r.ts.toDate ? r.ts.toDate() : new Date();
+    const when = d.toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    return `<div><span>${esc(r.name)}<small>${label[r.type] || esc(r.type)} · ${when}</small></span>
+      <span class="d ${r.delta < 0 ? "neg" : "pos"}">${r.delta > 0 ? "+" : ""}${r.delta}</span></div>`;
+  }).join("") : `<div class="empty">Ancora nessun movimento.</div>`;
+}
+
+/* ---------------- scheda: nuovo / modifica ---------------- */
+
+/* Catalogo giochi, da Catalogo.mhtml: [nome, prezzo €, biglietti per pacco, codice gioco se noto] */
+const CATALOGO = [
+  ["Milioni di Diamanti", 30, 10],
+  ["Giochi di Natale Extra", 20, 15], ["100X New", 20, 15], ["Maxi Miliardario New", 20, 15],
+  ["New Extra Tutto per Tutto", 20, 15], ["Ultra Numerissimi", 20, 15],
+  ["Giochi di Natale Super", 10, 30], ["50X New", 10, 30], ["Casino Ricco", 10, 30], ["Color Puzzle 10", 10, 30],
+  ["Doppia Sfida Super", 10, 30], ["Mega Miliardario New", 10, 30], ["New Bonus Tutto per Tutto", 10, 30],
+  ["Regina di Cuori", 10, 30], ["Super Numerissimi", 10, 30],
+  ["Giochi di Natale", 5, 60], ["Dual Play", 5, 60], ["20X New", 5, 60, "3115"], ["Color Puzzle 5", 5, 60],
+  ["Doppia Sfida Classic", 5, 60], ["Il Turista per Sempre", 5, 60], ["Miliardario New", 5, 60],
+  ["New Tutto per Tutto", 5, 60], ["Numerissimi", 5, 60], ["Speed Cash", 5, 60],
+  ["2027", 3, 50], ["Crucijolly", 3, 50], ["Doppia Sfida Small", 3, 50, "3080"], ["Numeri Fortunati New", 3, 50],
+  ["Fai Scopa Bonus", 2, 75],
+  ["Buondì", 1, 150]
+];
+function fillCatalog() {
+  const have = new Set([...items.values()].map(i => (i.name || "").toLowerCase()));
+  const prices = [...new Set(CATALOGO.map(g => g[1]))].sort((a, b) => b - a);
+  $("#eCatalog").innerHTML = `<option value="">Scegli dal catalogo (facoltativo)…</option>` + prices.map(p =>
+    `<optgroup label="${p} €">` + CATALOGO.map((g, i) => [g, i]).filter(([g]) => g[1] === p).map(([g, i]) => {
+      const dis = have.has(g[0].toLowerCase());
+      return `<option value="${i}" ${dis ? "disabled" : ""}>${esc(g[0])}${dis ? " (già inserito)" : ""}</option>`;
+    }).join("") + `</optgroup>`).join("");
+}
+$("#eCatalog").onchange = () => {
+  const g = CATALOGO[$("#eCatalog").value];
+  if (!g) return;
+  $("#eName").value = g[0]; $("#ePrice").value = g[1]; $("#ePack").value = g[2];
+  if (g[3] && !norm($("#eCode").value)) $("#eCode").value = g[3];
+  renderPackChips();
+};
+function renderPackChips() {
+  const ps = parseInt($("#ePack").value, 10) || 0;
+  $("#packChips").innerHTML = ps > 0
+    ? [1, 2, 3, 5].map(n => `<button type="button" data-add="${n * ps}">+${n} ${n === 1 ? "pacco" : "pacchi"} (${n * ps})</button>`).join("")
+    : "";
+}
+$("#ePack").oninput = renderPackChips;
+$("#mEdit").addEventListener("click", e => {
+  const b = e.target.closest(".chips button");
+  if (b) $("#eQty").value = (parseInt($("#eQty").value, 10) || 0) + Number(b.dataset.add);
+});
+
+let editItem = null;
+function openEdit(it, code) {
+  editItem = it || null;
+  $("#eTitle").textContent = it ? "Modifica gratta e vinci" : "Nuovo gratta e vinci";
+  $("#eCatalogWrap").hidden = !!it;
+  if (!it) fillCatalog();
+  $("#eName").value = it ? it.name : "";
+  $("#eCode").value = it ? typeKey(it.code) : (code || "");
+  $("#ePrice").value = it && it.price ? it.price : "";
+  $("#ePack").value = it && it.packSize ? it.packSize : "";
+  $("#eQty").value = it ? (it.qty || 0) : 0;
+  $("#eErr").textContent = "";
+  $("#eDelete").hidden = !it;
+  renderPackChips();
+  $("#mEdit").hidden = false;
+  if (!it && !matchMedia("(pointer:coarse)").matches) $("#eName").focus();
+}
+const closeEdit = () => { $("#mEdit").hidden = true; editItem = null; resumeScan(); };
+$("#btnAdd").onclick = () => openEdit(null);
+$("#eCancel").onclick = closeEdit;
+let formScan = false;
+$("#eScan").onclick = async () => {
+  formScan = true; $("#mEdit").hidden = true;
+  await openScanner(c => {
+    formScan = false; $("#mEdit").hidden = false;
+    const t = parseTicket(c);
+    if (t) { $("#eCode").value = t.type; toast("Letto il tipo di gioco: " + t.type); }
+    else toast("Codice non valido: inquadra il codice sul retro del biglietto.");
+  }, "Inquadra il codice sul retro del biglietto");
+};
+$("#eSave").onclick = () => {
+  const name = norm($("#eName").value), raw = norm($("#eCode").value), dg = digits(raw);
+  const price = parseFloat(String($("#ePrice").value).replace(",", ".")) || 0;
+  const packSize = parseInt($("#ePack").value, 10) || 0;
+  const qty = parseInt($("#eQty").value, 10);
+  const err = m => { $("#eErr").textContent = m; };
+  if (!name) return err("Scrivi il nome del gratta e vinci.");
+  if (raw && dg.length < 4) return err("Il codice del gioco sono le prime 4 cifre del codice stampato sul retro del biglietto.");
+  if (!Number.isInteger(qty) || qty < 0) return err("La quantità deve essere un numero intero, zero o più.");
+  const code = dg.slice(0, 4);
+  if (code) {
+    for (const o of items.values()) if (o.id !== (editItem && editItem.id) && typeKey(o.code) === code)
+      return err(`Questo codice è già assegnato a “${o.name}”.`);
+  }
+  const b = writeBatch(db);
+  if (editItem) {
+    b.update(doc(db, "users", uid, "gratta", editItem.id), { name, code, price, packSize, qty, updatedAt: serverTimestamp() });
+    const delta = qty - (editItem.qty || 0);
+    if (delta !== 0) writeMove(b, { id: editItem.id, name }, delta, delta > 0 ? "carico" : "rettifica", qty);
+  } else {
+    const ref = doc(collection(db, "users", uid, "gratta"));
+    b.set(ref, { name, code, price, packSize, qty, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    if (qty > 0) writeMove(b, { id: ref.id, name }, qty, "carico", qty);
+  }
+  b.commit().catch(e => toast("Salvataggio non riuscito: " + e.message));
+  closeEdit();
+  toast("Salvato");
+};
+$("#eDelete").onclick = () => {
+  if (!editItem) return;
+  if (!confirm(`Eliminare “${editItem.name}” dall'inventario?`)) return;
+  const b = writeBatch(db);
+  b.delete(doc(db, "users", uid, "gratta", editItem.id));
+  b.commit().catch(e => toast("Eliminazione non riuscita: " + e.message));
+  closeEdit();
+};
+
+/* ---------------- PDF ---------------- */
+
+$("#btnPdf").onclick = () => {
+  if (!items.size) { toast("L'inventario è vuoto."); return; }
+  $("#mPdf").hidden = false;
+};
+$("#pdfCancel").onclick = () => $("#mPdf").hidden = true;
+$("#pdfGo").onclick = () => { $("#mPdf").hidden = true; makePdf($("#pdfZero").checked); };
+
+function makePdf(includeZero) {
+  const { jsPDF } = window.jspdf;
+  const rows = [...items.values()]
+    .filter(i => includeZero || (i.qty || 0) > 0)
+    .sort((a, b) => (a.name || "").localeCompare(b.name || "", "it"));
+  if (!rows.length) { toast("Nessun gratta e vinci da stampare."); return; }
+  const m = n => money(n).replace(/\u00a0/g, " ");
+  const hasPrice = rows.some(i => i.price);
+  const hasPack  = rows.some(i => Number(i.packSize) > 0);
+  const cols = [
+    { h: "Gratta & Vinci", v: i => i.name },
+    { h: "Codice",         v: i => typeKey(i.code) },
+    hasPrice && { h: "Prezzo",  v: i => i.price ? m(i.price) : "", r: true },
+    hasPack  && { h: "Pacchi",  v: i => packText(i) },
+    { h: "Quantità",       v: i => String(i.qty || 0), r: true },
+    hasPrice && { h: "Valore",  v: i => i.price ? m((i.qty || 0) * i.price) : "", r: true }
+  ].filter(Boolean);
+  const qtyIdx = cols.findIndex(c => c.h === "Quantità");
+  const totQty = rows.reduce((s, i) => s + (i.qty || 0), 0);
+  const totVal = rows.reduce((s, i) => s + (i.qty || 0) * (i.price || 0), 0);
+  const now = new Date();
+
+  const pdf = new jsPDF({ unit: "mm", format: "a4" });
+  pdf.setFontSize(18); pdf.setTextColor(20, 42, 76);
+  pdf.text("Inventario Gratta & Vinci", 14, 18);
+  pdf.setFontSize(10); pdf.setTextColor(100);
+  pdf.text("Aggiornato al " + now.toLocaleString("it-IT", { dateStyle: "long", timeStyle: "short" }), 14, 25);
+
+  const body = rows.map(i => cols.map((c, k) => {
+    const v = c.v(i);
+    return k === qtyIdx && (i.qty || 0) <= 0 ? { content: v, styles: { textColor: [194, 59, 46], fontStyle: "bold" } } : v;
+  }));
+  const tstyle = { fillColor: [242, 183, 5], textColor: [61, 46, 0], fontStyle: "bold" };
+  const foot = [[{ content: "TOTALE", colSpan: qtyIdx, styles: tstyle }, { content: String(totQty), styles: tstyle }]];
+  if (hasPrice) foot[0].push({ content: m(totVal), styles: tstyle });
+  const colStyles = {};
+  cols.forEach((c, k) => { if (c.r) colStyles[k] = { halign: "right" }; });
+
+  pdf.autoTable({
+    startY: 30, head: [cols.map(c => c.h)], body, foot, showFoot: "lastPage",
+    styles: { fontSize: 9.5, cellPadding: 2.2 },
+    headStyles: { fillColor: [20, 42, 76], textColor: 255 },
+    alternateRowStyles: { fillColor: [244, 245, 247] },
+    columnStyles: colStyles,
+    didParseCell: d => { if (d.section !== "body" && colStyles[d.column.index]) d.cell.styles.halign = "right"; }
+  });
+
+  const pages = pdf.internal.getNumberOfPages();
+  const w = pdf.internal.pageSize.getWidth(), h = pdf.internal.pageSize.getHeight();
+  for (let p = 1; p <= pages; p++) {
+    pdf.setPage(p); pdf.setFontSize(9); pdf.setTextColor(130);
+    pdf.text(`Pagina ${p} di ${pages}`, w - 14, h - 8, { align: "right" });
+  }
+  const pad = n => String(n).padStart(2, "0");
+  pdf.save(`inventario-gratta-vinci-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.pdf`);
+}
+
+/* ---------------- installazione come app ---------------- */
+let deferredInstall = null;
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferredInstall = e; $("#btnInstall").hidden = false; });
+$("#btnInstall").onclick = async () => {
+  if (!deferredInstall) return;
+  deferredInstall.prompt();
+  await deferredInstall.userChoice;
+  deferredInstall = null; $("#btnInstall").hidden = true;
+};
+window.addEventListener("appinstalled", () => { $("#btnInstall").hidden = true; });
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+
+// chiude le finestre toccando lo sfondo
+["mEdit", "mPdf"].forEach(id => $("#" + id).addEventListener("click", e => { if (e.target.id === id) $("#" + id).hidden = true; }));
+</script>
+</body>
+</html>
